@@ -1,4 +1,6 @@
 import java.util.concurrent.TimeUnit
+import org.gradle.api.credentials.HttpHeaderCredentials
+import org.gradle.authentication.http.HttpHeaderAuthentication
 
 /*
 Copyright 2022 CodeNotary, Inc. All rights reserved.
@@ -36,7 +38,6 @@ apply plugin: 'java'
 apply plugin: 'com.google.protobuf'
 apply plugin: 'idea'
 apply plugin: 'maven-publish'
-apply plugin: 'signing'
 
 group = 'io.codenotary'
 archivesBaseName = 'immudb4j'
@@ -169,21 +170,21 @@ coveralls {
 
 publishing {
     repositories {
-        maven {
-            name = "OSSRH"
-            url = uri("https://oss.sonatype.org/service/local/staging/deploy/maven2/")
-            credentials {
-                username = project.findProperty("ossrhUsername") ?: System.getenv("MAVEN_USERNAME")
-                password = project.findProperty("ossrhPassword") ?: System.getenv("MAVEN_PASSWORD")
-            }
-        }
-
-        maven {
-            name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/codenotary/immudb4j")
-            credentials {
-                username = project.findProperty("gpr.user") ?: System.getenv("USERNAME")
-                password = project.findProperty("gpr.key") ?: System.getenv("TOKEN")
+        // Target registry URL and token come from the environment (CI secrets) so no infrastructure
+        // details are committed. The repo is only wired up when MAVEN_REPO_URL is set, keeping normal
+        // build/test runs unaffected. Header auth works with a registry that authenticates via a
+        // request header (token name configurable, e.g. Private-Token / Deploy-Token / Job-Token).
+        if (System.getenv("MAVEN_REPO_URL")) {
+            maven {
+                name = "internal"
+                url = uri(System.getenv("MAVEN_REPO_URL"))
+                credentials(HttpHeaderCredentials) {
+                    name = System.getenv("MAVEN_REPO_TOKEN_NAME") ?: "Private-Token"
+                    value = System.getenv("MAVEN_REPO_TOKEN")
+                }
+                authentication {
+                    header(HttpHeaderAuthentication)
+                }
             }
         }
     }
@@ -230,7 +231,4 @@ publishing {
         }
     }
 
-    signing {
-        sign publishing.publications.gpr
-    }
 }

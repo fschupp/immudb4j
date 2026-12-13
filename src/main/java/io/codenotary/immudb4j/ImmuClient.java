@@ -1842,12 +1842,12 @@ public class ImmuClient {
             }
         }
 
-        final Tx tx;
-        try {
-            tx = Tx.valueOf(vtx.getTx());
-        } catch (Exception e) {
-            throw new VerificationException("Failed to extract the transaction.", e);
-        }
+        // Bewiesen ist nur der Header aus dem Dual Proof (Ziel- bzw. Quell-Header, je nach Richtung).
+        // Die vom Server mitgeschickte Tx muss an genau diesen Header gebunden sein, sonst koennte ein
+        // boeswilliger Server oder ein MITM Schluessel, Wert-Hashes, Entry-Anzahl und Zeitstempel
+        // faelschen (Vorbild: immudb v1.12.3, GHSA-jv28-6p2q-mqr9).
+        final TxHeader provenHeader = state.getTxId() <= txId ? dualProof.targetTxHeader : dualProof.sourceTxHeader;
+        final Tx tx = verifyTxAgainstProvenHeader(vtx, txId, provenHeader);
 
         final ImmuState newState = new ImmuState(state.getDatabase(), targetId, targetAlh,
                 vtx.getSignature().getSignature().toByteArray());
@@ -1857,6 +1857,58 @@ public class ImmuClient {
         }
 
         stateHolder.setState(newState);
+
+        return tx;
+    }
+
+    /**
+     * Binds the transaction returned by the server to the header proven by the dual proof.
+     * <p>
+     * Checks that the reply carries a header, that the announced entry count matches the delivered
+     * entries, that the entries hash to the header's Eh (done by {@link Tx#valueOf}), and that the
+     * header has the requested id and the same Alh as the proven header. Since Alh covers Eh, the
+     * entries are bound to the proof as well.
+     *
+     * @param vtx          the server reply
+     * @param txId         the requested transaction id
+     * @param provenHeader the header verified by the dual proof (target or source header)
+     * @return the verified transaction
+     * @throws VerificationException if the reply does not match the proven header
+     */
+    static Tx verifyTxAgainstProvenHeader(ImmudbProto.VerifiableTx vtx, long txId, TxHeader provenHeader)
+            throws VerificationException {
+        if (provenHeader == null || !vtx.hasTx() || !vtx.getTx().hasHeader()) {
+            throw new VerificationException("Data is corrupted (missing transaction or header).");
+        }
+
+        final ImmudbProto.Tx stx = vtx.getTx();
+
+        if (stx.getHeader().getNentries() != stx.getEntriesCount()) {
+            throw new VerificationException(String.format(
+                    "Data is corrupted (header announces %d entries, reply carries %d).",
+                    stx.getHeader().getNentries(), stx.getEntriesCount()));
+        }
+
+        final Tx tx;
+        try {
+            // Tx.valueOf baut den Hash-Baum aus den Entries und vergleicht dessen Wurzel mit Eh.
+            tx = Tx.valueOf(stx);
+        } catch (Exception e) {
+            throw new VerificationException("Failed to extract the transaction.", e);
+        }
+
+        final byte[] txAlh;
+        final byte[] provenAlh;
+        try {
+            txAlh = tx.getHeader().alh();
+            provenAlh = provenHeader.alh();
+        } catch (RuntimeException e) {
+            throw new VerificationException("Data is corrupted (unsupported transaction header).", e);
+        }
+
+        if (tx.getHeader().getId() != txId || !Arrays.equals(txAlh, provenAlh)) {
+            throw new VerificationException("Data is corrupted (transaction does not match the proven header).");
+        }
 
         return tx;
     }

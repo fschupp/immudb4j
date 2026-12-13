@@ -67,6 +67,22 @@ public class TxTest extends ImmuClientIntegrationTest {
         immuClient.closeSession();
     }
 
+    @Test(testName = "verifiedTxById of an older tx (proof against the source header)")
+    public void verifiedTxByIdOlderThanState() throws VerificationException {
+        immuClient.openSession("defaultdb", "immudb", "immudb");
+
+        TxHeader first = immuClient.verifiedSet("txtest-older-1", "v1".getBytes(StandardCharsets.UTF_8));
+        immuClient.verifiedSet("txtest-older-2", "v2".getBytes(StandardCharsets.UTF_8));
+
+        // Der lokale State steht jetzt hinter `first`: geprueft wird gegen den Quell-Header des Dual Proofs.
+        Tx tx = immuClient.verifiedTxById(first.getId());
+
+        Assert.assertEquals(tx.getHeader().getId(), first.getId());
+        Assert.assertEquals(tx.getEntries().size(), 1);
+
+        immuClient.closeSession();
+    }
+
     @Test(testName = "set, txScan")
     public void t2() {
         immuClient.openSession("defaultdb", "immudb", "immudb");

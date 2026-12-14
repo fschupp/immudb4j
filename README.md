@@ -69,9 +69,10 @@ Just include immudb4j as a dependency in your project:
 
 ## Supported Versions
 
-immudb4j supports the [latest immudb server] release.
+immudb4j supports the [latest immudb server] release; CI runs the test suite
+against immudb 1.12.3.
 
-[latest immudb server]: https://github.com/codenotary/immudb/releases/tag/v1.5.0
+[latest immudb server]: https://github.com/codenotary/immudb/releases/tag/v1.12.3
 
 ## Quickstart
 
